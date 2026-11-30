@@ -319,7 +319,7 @@ class AuronFunctionSuite extends AuronQueryTest with BaseAuronSQLSuite {
             val project = collectFirst(plan) { case p: NativeProjectBase => p }.get
             val expression = project.expressions.collectFirst { case a: Alias => a.child }.get
             val nativeExpr = NativeConverters.convertExpr(expression)
-            assert(nativeExpr.hasSparkUdfWrapperExpr)
+            assert(nativeExpr.hasUdfWrapperExpr)
           } else {
             assert(collectFirst(plan) { case _: ProjectExec => true }.contains(true))
           }
@@ -634,7 +634,7 @@ class AuronFunctionSuite extends AuronQueryTest with BaseAuronSQLSuite {
           val expr = sql(query).queryExecution.analyzed.expressions.collectFirst {
             case Alias(child, _) => child
           }.get
-          assert(NativeConverters.convertExpr(expr).hasSparkUdfWrapperExpr)
+          assert(NativeConverters.convertExpr(expr).hasUdfWrapperExpr)
           checkSparkAnswerAndOperator(query)
         }
       }
@@ -759,7 +759,7 @@ class AuronFunctionSuite extends AuronQueryTest with BaseAuronSQLSuite {
           val expr = sql(query).queryExecution.analyzed.expressions.collectFirst {
             case Alias(child, _) => child
           }.get
-          assert(NativeConverters.convertExpr(expr).hasSparkUdfWrapperExpr)
+          assert(NativeConverters.convertExpr(expr).hasUdfWrapperExpr)
           checkSparkAnswerAndOperator(query)
         }
       }

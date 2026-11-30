@@ -29,7 +29,7 @@ import org.apache.auron.flink.arrow.FlinkArrowUtils;
 import org.apache.auron.flink.table.function.FlinkUdfPayload;
 import org.apache.auron.flink.utils.SchemaConverters;
 import org.apache.auron.protobuf.PhysicalExprNode;
-import org.apache.auron.protobuf.PhysicalSparkUDFWrapperExprNode;
+import org.apache.auron.protobuf.PhysicalUDFWrapperExprNode;
 import org.apache.calcite.rex.RexCall;
 import org.apache.calcite.rex.RexLiteral;
 import org.apache.calcite.rex.RexNode;
@@ -72,7 +72,7 @@ final class FlinkUdfCallConverter {
 
     /**
      * Converts a {@link ScalarSqlFunction} call into a native
-     * {@link PhysicalSparkUDFWrapperExprNode} wrapped in a {@link PhysicalExprNode}.
+     * {@link PhysicalUDFWrapperExprNode} wrapped in a {@link PhysicalExprNode}.
      *
      * <p>Operands convert through the given factory (so nested UDF calls convert recursively and
      * share the same registration-order counter), and each operand's literal configuration is
@@ -117,7 +117,7 @@ final class FlinkUdfCallConverter {
                 context.getUdfScope(), context.nextUdfRegistrationOrder(), function.functionIdentifier(), descriptor);
 
         return PhysicalExprNode.newBuilder()
-                .setSparkUdfWrapperExpr(PhysicalSparkUDFWrapperExprNode.newBuilder()
+                .setUdfWrapperExpr(PhysicalUDFWrapperExprNode.newBuilder()
                         .setSerialized(ByteString.copyFrom(payload.encode()))
                         .setReturnType(SchemaConverters.convertToAuronArrowType(outputType))
                         .setReturnNullable(call.getType().isNullable())

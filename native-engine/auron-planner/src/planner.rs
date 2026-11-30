@@ -1051,7 +1051,7 @@ impl PhysicalPlanner {
                     Arc::new(datafusion::common::config::ConfigOptions::default()),
                 ))
             }
-            ExprType::SparkUdfWrapperExpr(e) => Arc::new(UDFWrapperExpr::try_new(
+            ExprType::UdfWrapperExpr(e) => Arc::new(UDFWrapperExpr::try_new(
                 e.serialized.clone(),
                 convert_required!(e.return_type)?,
                 e.return_nullable,

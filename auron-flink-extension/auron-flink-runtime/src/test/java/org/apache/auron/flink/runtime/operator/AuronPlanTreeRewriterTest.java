@@ -41,7 +41,7 @@ import org.apache.auron.protobuf.PhysicalColumn;
 import org.apache.auron.protobuf.PhysicalExprNode;
 import org.apache.auron.protobuf.PhysicalPlanNode;
 import org.apache.auron.protobuf.PhysicalSCAndExprNode;
-import org.apache.auron.protobuf.PhysicalSparkUDFWrapperExprNode;
+import org.apache.auron.protobuf.PhysicalUDFWrapperExprNode;
 import org.apache.auron.protobuf.ProjectionExecNode;
 import org.junit.jupiter.api.Test;
 
@@ -189,8 +189,8 @@ class AuronPlanTreeRewriterTest {
 
         PhysicalPlanNode rewritten = AuronPlanTreeRewriter.rewriteGroupedUdfTokens(plan, group);
 
-        PhysicalSparkUDFWrapperExprNode wrapper =
-                rewritten.getProjection().getExpr(0).getSparkUdfWrapperExpr();
+        PhysicalUDFWrapperExprNode wrapper =
+                rewritten.getProjection().getExpr(0).getUdfWrapperExpr();
         assertEquals(
                 token,
                 FlinkUdfToken.decode(ByteBuffer.wrap(wrapper.getSerialized().toByteArray())));
@@ -201,11 +201,11 @@ class AuronPlanTreeRewriterTest {
         assertEquals("udf3", wrapper.getExprString());
 
         // The original plan is immutable: the caller can retry or inspect it after rewrite.
-        PhysicalSparkUDFWrapperExprNode originalOuter =
-                plan.getProjection().getExpr(0).getSparkUdfWrapperExpr();
+        PhysicalUDFWrapperExprNode originalOuter =
+                plan.getProjection().getExpr(0).getUdfWrapperExpr();
         assertNotEquals(originalOuter, wrapper);
         assertEquals(1, originalOuter.getParamsCount());
-        assertTrue(originalOuter.getParams(0).hasSparkUdfWrapperExpr());
+        assertTrue(originalOuter.getParams(0).hasUdfWrapperExpr());
     }
 
     @Test
@@ -250,7 +250,7 @@ class AuronPlanTreeRewriterTest {
 
         ProjectionExecNode projection = rewritten.getProjection();
         // Position 0 wrapper was rewritten with token 0 and kept its param.
-        PhysicalSparkUDFWrapperExprNode firstWrapper = projection.getExpr(0).getSparkUdfWrapperExpr();
+        PhysicalUDFWrapperExprNode firstWrapper = projection.getExpr(0).getUdfWrapperExpr();
         assertEquals(
                 tokens.get(0),
                 FlinkUdfToken.decode(
@@ -265,7 +265,7 @@ class AuronPlanTreeRewriterTest {
                 FlinkUdfToken.decode(ByteBuffer.wrap(binaryNode
                         .getBinaryExpr()
                         .getR()
-                        .getSparkUdfWrapperExpr()
+                        .getUdfWrapperExpr()
                         .getSerialized()
                         .toByteArray())));
         // The spine under the expressions is untouched.
@@ -288,8 +288,8 @@ class AuronPlanTreeRewriterTest {
         UUID owner = UUID.randomUUID();
         PhysicalPlanNode rewritten = AuronPlanTreeRewriter.rewriteUdfTokens(
                 plan, Arrays.asList(new FlinkUdfToken(owner, 0), new FlinkUdfToken(owner, 1)));
-        PhysicalSparkUDFWrapperExprNode outerWrapper =
-                rewritten.getProjection().getExpr(0).getSparkUdfWrapperExpr();
+        PhysicalUDFWrapperExprNode outerWrapper =
+                rewritten.getProjection().getExpr(0).getUdfWrapperExpr();
         // Outer received token 1; its param (the inner wrapper) received token 0.
         assertEquals(
                 new FlinkUdfToken(owner, 1),
@@ -299,7 +299,7 @@ class AuronPlanTreeRewriterTest {
                 new FlinkUdfToken(owner, 0),
                 FlinkUdfToken.decode(ByteBuffer.wrap(outerWrapper
                         .getParams(0)
-                        .getSparkUdfWrapperExpr()
+                        .getUdfWrapperExpr()
                         .getSerialized()
                         .toByteArray())));
     }
@@ -360,7 +360,7 @@ class AuronPlanTreeRewriterTest {
         // Bytes that are not a versioned FlinkUdfPayload must not survive as opaque serialized
         // state — they fail the collect pass instead of reaching native execution.
         PhysicalExprNode garbage = PhysicalExprNode.newBuilder()
-                .setSparkUdfWrapperExpr(PhysicalSparkUDFWrapperExprNode.newBuilder()
+                .setUdfWrapperExpr(PhysicalUDFWrapperExprNode.newBuilder()
                         .setSerialized(ByteString.copyFrom(new byte[] {1, 2, 3}))
                         .build())
                 .build();
@@ -407,7 +407,7 @@ class AuronPlanTreeRewriterTest {
             boolean returnNullable,
             String exprString,
             PhysicalExprNode... params) {
-        PhysicalSparkUDFWrapperExprNode.Builder wrapper = PhysicalSparkUDFWrapperExprNode.newBuilder()
+        PhysicalUDFWrapperExprNode.Builder wrapper = PhysicalUDFWrapperExprNode.newBuilder()
                 .setSerialized(
                         ByteString.copyFrom(new FlinkUdfPayload(scope, order, "TestUdf", new byte[] {1}).encode()));
         wrapper.setReturnType(returnType);
@@ -416,9 +416,7 @@ class AuronPlanTreeRewriterTest {
         for (PhysicalExprNode param : params) {
             wrapper.addParams(param);
         }
-        return PhysicalExprNode.newBuilder()
-                .setSparkUdfWrapperExpr(wrapper.build())
-                .build();
+        return PhysicalExprNode.newBuilder().setUdfWrapperExpr(wrapper.build()).build();
     }
 
     private static ArrowType intArrowType() {

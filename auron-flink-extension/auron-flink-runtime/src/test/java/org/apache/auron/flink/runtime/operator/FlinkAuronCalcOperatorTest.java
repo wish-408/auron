@@ -46,7 +46,7 @@ import org.apache.auron.protobuf.FilterExecNode;
 import org.apache.auron.protobuf.LimitExecNode;
 import org.apache.auron.protobuf.PhysicalExprNode;
 import org.apache.auron.protobuf.PhysicalPlanNode;
-import org.apache.auron.protobuf.PhysicalSparkUDFWrapperExprNode;
+import org.apache.auron.protobuf.PhysicalUDFWrapperExprNode;
 import org.apache.auron.protobuf.ProjectionExecNode;
 import org.apache.auron.protobuf.Schema;
 import org.apache.flink.api.common.operators.ProcessingTimeService.ProcessingTimeCallback;
@@ -721,7 +721,7 @@ public class FlinkAuronCalcOperatorTest {
                         .build())
                 .build();
         PhysicalExprNode wrapper = PhysicalExprNode.newBuilder()
-                .setSparkUdfWrapperExpr(PhysicalSparkUDFWrapperExprNode.newBuilder()
+                .setUdfWrapperExpr(PhysicalUDFWrapperExprNode.newBuilder()
                         .setSerialized(serialized)
                         .setReturnNullable(false)
                         .build())

@@ -67,7 +67,7 @@ class NativeConvertersSuite
       "spark.auron.udf.singleChildFallback.enabled" -> "true",
       "spark.auron.datetime.extract.enabled" -> "true") {
       dateTimeExpressions.foreach { expr =>
-        assert(NativeConverters.convertExpr(expr).hasSparkUdfWrapperExpr)
+        assert(NativeConverters.convertExpr(expr).hasUdfWrapperExpr)
       }
     }
   }
@@ -112,7 +112,7 @@ class NativeConvertersSuite
       dateTimeExpressions
         .filter(e => Seq("Hour", "Minute", "Second").contains(e.getClass.getSimpleName))
         .foreach { expr =>
-          assert(NativeConverters.convertExpr(expr).hasSparkUdfWrapperExpr)
+          assert(NativeConverters.convertExpr(expr).hasUdfWrapperExpr)
         }
     }
   }

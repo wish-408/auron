@@ -775,16 +775,16 @@ class RexCallConverterTest {
         assertTrue(converter.isSupported(call, udfContext));
         PhysicalExprNode result = converter.convert(call, udfContext);
 
-        assertTrue(result.hasSparkUdfWrapperExpr());
+        assertTrue(result.hasUdfWrapperExpr());
         FlinkUdfPayload payload = decodePayload(result);
         assertEquals("calc:test", payload.getScope());
         assertEquals(0L, payload.getRegistrationOrder());
         assertEquals(new AddOneUdf().functionIdentifier(), payload.getFunctionIdentifier());
         assertTrue(payload.getCallDescriptor().length > 0);
-        assertTrue(result.getSparkUdfWrapperExpr().hasReturnType());
-        assertFalse(result.getSparkUdfWrapperExpr().getReturnNullable());
-        assertEquals(1, result.getSparkUdfWrapperExpr().getParamsCount());
-        assertTrue(result.getSparkUdfWrapperExpr().getParams(0).hasColumn());
+        assertTrue(result.getUdfWrapperExpr().hasReturnType());
+        assertFalse(result.getUdfWrapperExpr().getReturnNullable());
+        assertEquals(1, result.getUdfWrapperExpr().getParamsCount());
+        assertTrue(result.getUdfWrapperExpr().getParams(0).hasColumn());
     }
 
     @Test
@@ -800,8 +800,8 @@ class RexCallConverterTest {
         // ...then the inner call converts as an operand first (order 0) and the outer call
         // stamps order 1 — the visit sequence in which native codegen registers members.
         assertEquals(1L, decodePayload(result).getRegistrationOrder());
-        PhysicalExprNode innerNode = result.getSparkUdfWrapperExpr().getParams(0);
-        assertTrue(innerNode.hasSparkUdfWrapperExpr());
+        PhysicalExprNode innerNode = result.getUdfWrapperExpr().getParams(0);
+        assertTrue(innerNode.hasUdfWrapperExpr());
         assertEquals(0L, decodePayload(innerNode).getRegistrationOrder());
         assertEquals("calc:test", decodePayload(innerNode).getScope());
 
@@ -952,7 +952,7 @@ class RexCallConverterTest {
     /** Decodes the {@link FlinkUdfPayload} carried by a converted UDF wrapper node. */
     private static FlinkUdfPayload decodePayload(PhysicalExprNode node) {
         return FlinkUdfPayload.decode(
-                ByteBuffer.wrap(node.getSparkUdfWrapperExpr().getSerialized().toByteArray()));
+                ByteBuffer.wrap(node.getUdfWrapperExpr().getSerialized().toByteArray()));
     }
 
     /**

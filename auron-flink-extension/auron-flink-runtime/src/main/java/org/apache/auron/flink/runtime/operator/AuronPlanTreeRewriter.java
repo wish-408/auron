@@ -33,7 +33,7 @@ import org.apache.auron.protobuf.PhysicalCaseNode;
 import org.apache.auron.protobuf.PhysicalExprNode;
 import org.apache.auron.protobuf.PhysicalPlanNode;
 import org.apache.auron.protobuf.PhysicalScalarFunctionNode;
-import org.apache.auron.protobuf.PhysicalSparkUDFWrapperExprNode;
+import org.apache.auron.protobuf.PhysicalUDFWrapperExprNode;
 import org.apache.auron.protobuf.PhysicalWhenThen;
 import org.apache.auron.protobuf.ProjectionExecNode;
 
@@ -56,13 +56,13 @@ public final class AuronPlanTreeRewriter {
     public static final class FlinkUdfGroup {
         private final String groupId;
         private final List<FlinkUdfPayload> payloads;
-        private final List<PhysicalSparkUDFWrapperExprNode> wrappers;
+        private final List<PhysicalUDFWrapperExprNode> wrappers;
         private FlinkUdfToken token;
 
         public FlinkUdfGroup(String groupId) {
             this.groupId = groupId;
             this.payloads = new ArrayList<FlinkUdfPayload>();
-            this.wrappers = new ArrayList<PhysicalSparkUDFWrapperExprNode>();
+            this.wrappers = new ArrayList<PhysicalUDFWrapperExprNode>();
             this.token = null;
         }
 
@@ -82,11 +82,11 @@ public final class AuronPlanTreeRewriter {
             return this.payloads;
         }
 
-        public List<PhysicalSparkUDFWrapperExprNode> wrappers() {
+        public List<PhysicalUDFWrapperExprNode> wrappers() {
             return this.wrappers;
         }
 
-        void add(PhysicalSparkUDFWrapperExprNode wrapper, FlinkUdfPayload payload) {
+        void add(PhysicalUDFWrapperExprNode wrapper, FlinkUdfPayload payload) {
             wrappers.add(wrapper);
             payloads.add(payload);
         }
@@ -210,7 +210,7 @@ public final class AuronPlanTreeRewriter {
      * collect and the rewrite pass — this fixes the positional order the two passes share).
      */
     private static PhysicalPlanNode transformUdfWrappers(
-            PhysicalPlanNode node, UnaryOperator<PhysicalSparkUDFWrapperExprNode> transform) {
+            PhysicalPlanNode node, UnaryOperator<PhysicalUDFWrapperExprNode> transform) {
         if (node.hasFfiReader() || node.hasKafkaScan()) {
             return node;
         }
@@ -240,7 +240,7 @@ public final class AuronPlanTreeRewriter {
      * from the binding pass.
      */
     private static PhysicalExprNode transformExpr(
-            PhysicalExprNode expr, UnaryOperator<PhysicalSparkUDFWrapperExprNode> transform) {
+            PhysicalExprNode expr, UnaryOperator<PhysicalUDFWrapperExprNode> transform) {
         if (expr.hasColumn() || expr.hasLiteral()) {
             return expr;
         }
@@ -288,13 +288,13 @@ public final class AuronPlanTreeRewriter {
             }
             return expr.toBuilder().setScalarFunction(scalarFunction.build()).build();
         }
-        if (expr.hasSparkUdfWrapperExpr()) {
-            PhysicalSparkUDFWrapperExprNode.Builder wrapper = expr.getSparkUdfWrapperExpr().toBuilder();
+        if (expr.hasUdfWrapperExpr()) {
+            PhysicalUDFWrapperExprNode.Builder wrapper = expr.getUdfWrapperExpr().toBuilder();
             for (int i = 0; i < wrapper.getParamsCount(); i++) {
                 wrapper.setParams(i, transformExpr(wrapper.getParams(i), transform));
             }
             return expr.toBuilder()
-                    .setSparkUdfWrapperExpr(transform.apply(wrapper.build()))
+                    .setUdfWrapperExpr(transform.apply(wrapper.build()))
                     .build();
         }
         throw new IllegalArgumentException(UNEXPECTED_EXPR_TYPE + expr.getExprTypeCase());
@@ -356,14 +356,14 @@ public final class AuronPlanTreeRewriter {
 
     public static List<FlinkUdfGroup> collectUdfPayloadGroups(PhysicalPlanNode plan) {
         List<FlinkUdfGroup> groups = new ArrayList<>();
-        IdentityHashMap<PhysicalSparkUDFWrapperExprNode, FlinkUdfGroup> groupByWrapper = new IdentityHashMap<>();
+        IdentityHashMap<PhysicalUDFWrapperExprNode, FlinkUdfGroup> groupByWrapper = new IdentityHashMap<>();
 
         transformUdfWrappers(plan, wrapper -> {
             FlinkUdfPayload payload = FlinkUdfPayload.decode(
                     ByteBuffer.wrap(wrapper.getSerialized().toByteArray()));
 
-            if (wrapper.getParamsCount() == 1 && wrapper.getParams(0).hasSparkUdfWrapperExpr()) {
-                PhysicalSparkUDFWrapperExprNode child = wrapper.getParams(0).getSparkUdfWrapperExpr();
+            if (wrapper.getParamsCount() == 1 && wrapper.getParams(0).hasUdfWrapperExpr()) {
+                PhysicalUDFWrapperExprNode child = wrapper.getParams(0).getUdfWrapperExpr();
 
                 FlinkUdfGroup childGroup = groupByWrapper.get(child);
                 if (childGroup != null) {
@@ -388,8 +388,8 @@ public final class AuronPlanTreeRewriter {
         FlinkUdfToken token =
                 group.token().orElseThrow(() -> new IllegalStateException("UDF group 尚未绑定 token: " + group.groupId()));
 
-        PhysicalSparkUDFWrapperExprNode innermost = group.wrappers().get(0);
-        PhysicalSparkUDFWrapperExprNode outermost =
+        PhysicalUDFWrapperExprNode innermost = group.wrappers().get(0);
+        PhysicalUDFWrapperExprNode outermost =
                 group.wrappers().get(group.wrappers().size() - 1);
 
         return transformUdfWrappers(plan, wrapper -> {
