@@ -27,11 +27,10 @@ import org.apache.auron.flink.arrow.FlinkArrowReader;
 import org.apache.auron.flink.arrow.FlinkArrowUtils;
 import org.apache.auron.flink.configuration.FlinkAuronConfiguration;
 import org.apache.auron.flink.metric.FlinkMetricNode;
-import org.apache.auron.flink.runtime.operator.AuronPlanTreeRewriter.FlinkUdfGroup;
-import org.apache.auron.flink.table.function.FlinkUdfLifecycle;
-// import org.apache.auron.flink.table.function.FlinkUdfPayload;
-import org.apache.auron.flink.table.function.FlinkUdfToken;
-import org.apache.auron.flink.table.function.MergedUDFWrapperContext;
+import org.apache.auron.flink.table.function.udf.FlinkUdfLifecycle;
+import org.apache.auron.flink.table.function.udf.FlinkUdfPayload;
+import org.apache.auron.flink.table.function.udf.FlinkUdfToken;
+import org.apache.auron.flink.table.function.udtf.FlinkUdtfLifecycle;
 import org.apache.auron.jni.AuronAdaptor;
 import org.apache.auron.jni.AuronCallNativeWrapper;
 import org.apache.auron.jni.JniBridge;
@@ -90,10 +89,10 @@ import org.apache.flink.table.types.logical.RowType;
  *       {@code super.close()}; every step runs, the first failure propagates, later ones join
  *       as suppressed.
  *   <li>UDF payloads embedded in the plan (see
- *       {@link org.apache.auron.flink.table.function.FlinkUdfPayload}) are bound in
+ *       {@link org.apache.auron.flink.table.function.udf.FlinkUdfPayload}) are bound in
  *       {@link #open()}: one {@link FlinkUdfLifecycle} owns every UDF instance of this plan, and
  *       wrapper nodes are rewritten from serialized payloads to registry
- *       {@link org.apache.auron.flink.table.function.FlinkUdfToken}s before the plan first
+ *       {@link org.apache.auron.flink.table.function.udf.FlinkUdfToken}s before the plan first
  *       reaches native code. A native pipeline failure mid-drain stops the lifecycle first so
  *       in-flight UDF evals fail fast instead of outliving the failing drain.
  * </ul>
@@ -130,6 +129,7 @@ public class FlinkAuronCalcOperator extends TableStreamOperator<RowData>
     private transient StreamRecord<RowData> outputRecord;
     // Owns every UDF instance of this plan; null when the plan carries no UDF payloads.
     private transient FlinkUdfLifecycle udfLifecycle;
+    private transient FlinkUdtfLifecycle udtfLifecycle;
     // Cached so reinitExporterAndRuntime() can reuse the value resolved once in open().
     private transient long nativeMemory;
     // Set for the final drain (finish()) so drainNative() skips its post-loop reinit.
@@ -256,6 +256,15 @@ public class FlinkAuronCalcOperator extends TableStreamOperator<RowData>
             failure = suppress(failure, error);
         }
         try {
+            if (udtfLifecycle != null) {
+                FlinkUdtfLifecycle lifecycle = udtfLifecycle;
+                udtfLifecycle = null;
+                lifecycle.close();
+            }
+        } catch (Throwable error) {
+            failure = suppress(failure, error);
+        }
+        try {
             if (udfLifecycle != null) {
                 FlinkUdfLifecycle lifecycle = udfLifecycle;
                 udfLifecycle = null;
@@ -367,41 +376,24 @@ public class FlinkAuronCalcOperator extends TableStreamOperator<RowData>
      * safe regardless of which step threw).
      */
     private void bindUdfLifecycle() throws Exception {
-        // List<FlinkUdfPayload> payloads = AuronPlanTreeRewriter.collectUdfPayloads(runtimePlan);
-        // if (payloads.isEmpty()) {
-        //     return;
-        // }
-        // this.udfLifecycle = new FlinkUdfLifecycle();
-        // List<FlinkUdfToken> tokens = udfLifecycle.openAndBind(
-        //         payloads,
-        //         new FunctionContext(getRuntimeContext()),
-        //         getRuntimeContext().getUserCodeClassLoader());
-        // this.runtimePlan = AuronPlanTreeRewriter.rewriteUdfTokens(runtimePlan, tokens);
-
-        List<FlinkUdfGroup> groups = AuronPlanTreeRewriter.collectUdfPayloadGroups(this.runtimePlan);
-        if (groups.isEmpty()) {
-            return;
-        }
-
-        this.udfLifecycle = new FlinkUdfLifecycle();
-
-        for (FlinkUdfGroup group : groups) {
+        udtfLifecycle = new FlinkUdtfLifecycle();
+        runtimePlan = udtfLifecycle.openAndBind(runtimePlan, getRuntimeContext());
+        List<FlinkUdfPayload> payloads = AuronPlanTreeRewriter.collectUdfPayloads(runtimePlan);
+        if (!payloads.isEmpty()) {
+            udfLifecycle = new FlinkUdfLifecycle();
             List<FlinkUdfToken> tokens = udfLifecycle.openAndBind(
-                    group.payloads(),
+                    payloads,
                     new FunctionContext(getRuntimeContext()),
                     getRuntimeContext().getUserCodeClassLoader());
-
-            MergedUDFWrapperContext context = new MergedUDFWrapperContext(tokens);
-
-            FlinkUdfToken groupToken = udfLifecycle.bind(context);
-            group.bindToken(groupToken);
-
-            this.runtimePlan = AuronPlanTreeRewriter.rewriteGroupedUdfTokens(this.runtimePlan, group);
+            runtimePlan = AuronPlanTreeRewriter.rewriteUdfTokens(runtimePlan, tokens);
         }
     }
 
     /** Stops the UDF lifecycle (idempotent) so in-flight and future evals fail fast. */
     private void stopUdfLifecycle() {
+        if (udtfLifecycle != null) {
+            udtfLifecycle.stop();
+        }
         if (udfLifecycle != null) {
             udfLifecycle.stop();
         }
@@ -477,6 +469,9 @@ public class FlinkAuronCalcOperator extends TableStreamOperator<RowData>
         } else if (node.hasFilter()) {
             children =
                     Collections.singletonList(buildMetricTree(node.getFilter().getInput(), mg));
+        } else if (node.hasGenerate()) {
+            children =
+                    Collections.singletonList(buildMetricTree(node.getGenerate().getInput(), mg));
         } else {
             throw new IllegalArgumentException(
                     "Unexpected plan node type for metric tree: " + node.getPhysicalPlanTypeCase());

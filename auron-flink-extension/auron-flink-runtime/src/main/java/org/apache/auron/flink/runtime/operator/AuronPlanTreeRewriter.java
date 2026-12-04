@@ -25,9 +25,11 @@ import java.util.List;
 import java.util.NoSuchElementException;
 import java.util.Optional;
 import java.util.function.UnaryOperator;
-import org.apache.auron.flink.table.function.FlinkUdfPayload;
-import org.apache.auron.flink.table.function.FlinkUdfToken;
+import org.apache.auron.flink.table.function.udf.FlinkUdfPayload;
+import org.apache.auron.flink.table.function.udf.FlinkUdfToken;
 import org.apache.auron.protobuf.FilterExecNode;
+import org.apache.auron.protobuf.GenerateExecNode;
+import org.apache.auron.protobuf.GenerateUdtf;
 import org.apache.auron.protobuf.PhysicalBinaryExprNode;
 import org.apache.auron.protobuf.PhysicalCaseNode;
 import org.apache.auron.protobuf.PhysicalExprNode;
@@ -38,7 +40,7 @@ import org.apache.auron.protobuf.PhysicalWhenThen;
 import org.apache.auron.protobuf.ProjectionExecNode;
 
 /**
- * Shared rewriter for native Calc plan trees of shape {@code Project[Filter?[FFIReader]]}.
+ * Shared rewriter for native Calc Project/Filter/Generate spines over FFIReader or KafkaScan.
  *
  * <p>Both the standalone native Calc operator (which injects a runtime resource ID into the FFI
  * Reader leaf) and the Kafka source's Calc fusion (which replaces the FFI Reader placeholder leaf
@@ -97,7 +99,7 @@ public final class AuronPlanTreeRewriter {
     /** Prefix of the {@link IllegalArgumentException} thrown on an unsupported plan node type. */
     private static final String UNEXPECTED_PLAN_SHAPE =
             "AuronPlanTreeRewriter expects Project[Filter[FFIReader]] / Project[FFIReader] / "
-                    + "Filter[FFIReader] / FFIReader / KafkaScan shape; got: ";
+                    + "Filter[FFIReader] / FFIReader / KafkaScan, optionally wrapped by Generate; got: ";
 
     /** Prefix of the {@link IllegalArgumentException} thrown on an unsupported expression type. */
     private static final String UNEXPECTED_EXPR_TYPE =
@@ -144,7 +146,45 @@ public final class AuronPlanTreeRewriter {
                             .build())
                     .build();
         }
+        if (node.hasGenerate()) {
+            return node.toBuilder()
+                    .setGenerate(node.getGenerate().toBuilder()
+                            .setInput(rewriteFfiReaderLeaf(
+                                    node.getGenerate().getInput(), leafTransform, unexpectedShapeMessage)))
+                    .build();
+        }
         throw new IllegalArgumentException(unexpectedShapeMessage + node.getPhysicalPlanTypeCase());
+    }
+
+    /** Bind generated group descriptors without interpreting their code or scalar references. */
+    public static PhysicalPlanNode rewriteGeneratedGroups(
+            PhysicalPlanNode node, UnaryOperator<GenerateUdtf> transform) {
+        if (node.hasFfiReader() || node.hasKafkaScan()) {
+            return node;
+        }
+        if (node.hasProjection()) {
+            return node.toBuilder()
+                    .setProjection(node.getProjection().toBuilder()
+                            .setInput(
+                                    rewriteGeneratedGroups(node.getProjection().getInput(), transform)))
+                    .build();
+        }
+        if (node.hasFilter()) {
+            return node.toBuilder()
+                    .setFilter(node.getFilter().toBuilder()
+                            .setInput(rewriteGeneratedGroups(node.getFilter().getInput(), transform)))
+                    .build();
+        }
+        if (node.hasGenerate()) {
+            GenerateExecNode.Builder generate = node.getGenerate().toBuilder()
+                    .setInput(rewriteGeneratedGroups(node.getGenerate().getInput(), transform));
+            if (generate.getGenerator().hasUdtf()) {
+                generate.setGenerator(generate.getGenerator().toBuilder()
+                        .setUdtf(transform.apply(generate.getGenerator().getUdtf())));
+            }
+            return node.toBuilder().setGenerate(generate).build();
+        }
+        throw new IllegalArgumentException(UNEXPECTED_PLAN_SHAPE + node.getPhysicalPlanTypeCase());
     }
 
     /**
@@ -173,7 +213,7 @@ public final class AuronPlanTreeRewriter {
     /**
      * Replaces every UDF wrapper's serialized payload bytes with the encoded
      * {@link FlinkUdfToken} at the matching traversal position — the tokens returned by
-     * {@link org.apache.auron.flink.table.function.FlinkUdfLifecycle#openAndBind} for the list
+     * {@link org.apache.auron.flink.table.function.udf.FlinkUdfLifecycle#openAndBind} for the list
      * from {@link #collectUdfPayloads}. Params, return type, nullability, and every non-UDF node
      * are rebuilt unchanged.
      *
@@ -229,6 +269,15 @@ public final class AuronPlanTreeRewriter {
             }
             filter.setInput(transformUdfWrappers(filter.getInput(), transform));
             return node.toBuilder().setFilter(filter.build()).build();
+        }
+        if (node.hasGenerate()) {
+            GenerateExecNode.Builder generate = node.getGenerate().toBuilder();
+            org.apache.auron.protobuf.Generator.Builder generator = generate.getGenerator().toBuilder();
+            for (int i = 0; i < generator.getChildCount(); i++) {
+                generator.setChild(i, transformExpr(generator.getChild(i), transform));
+            }
+            generate.setGenerator(generator).setInput(transformUdfWrappers(generate.getInput(), transform));
+            return node.toBuilder().setGenerate(generate).build();
         }
         throw new IllegalArgumentException(UNEXPECTED_PLAN_SHAPE + node.getPhysicalPlanTypeCase());
     }

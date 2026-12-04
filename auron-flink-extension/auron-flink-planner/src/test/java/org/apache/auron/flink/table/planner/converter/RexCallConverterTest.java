@@ -36,7 +36,7 @@ import org.apache.arrow.memory.BufferAllocator;
 import org.apache.arrow.memory.RootAllocator;
 import org.apache.arrow.vector.VarCharVector;
 import org.apache.arrow.vector.ipc.ArrowStreamReader;
-import org.apache.auron.flink.table.function.FlinkUdfPayload;
+import org.apache.auron.flink.table.function.udf.FlinkUdfPayload;
 import org.apache.auron.protobuf.ArrowType;
 import org.apache.auron.protobuf.PhysicalExprNode;
 import org.apache.auron.protobuf.PhysicalScalarFunctionNode;

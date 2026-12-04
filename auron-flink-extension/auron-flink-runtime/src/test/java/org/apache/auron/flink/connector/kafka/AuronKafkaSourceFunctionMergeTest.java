@@ -27,7 +27,7 @@ import java.util.Collections;
 import java.util.Properties;
 import java.util.function.Consumer;
 import org.apache.arrow.vector.VectorSchemaRoot;
-import org.apache.auron.flink.table.function.FlinkUdfLifecycle;
+import org.apache.auron.flink.table.function.udf.FlinkUdfLifecycle;
 import org.apache.auron.flink.utils.SchemaConverters;
 import org.apache.auron.jni.AuronCallNativeWrapper;
 import org.apache.auron.protobuf.FFIReaderExecNode;
@@ -104,6 +104,25 @@ class AuronKafkaSourceFunctionMergeTest {
                 100,
                 "EARLIEST",
                 -1);
+    }
+
+    @Test
+    void testGenerateRetainsKafkaMetadataAndReplacesScanLeaf() {
+        PhysicalPlanNode generate = PhysicalPlanNode.newBuilder()
+                .setGenerate(org.apache.auron.protobuf.GenerateExecNode.newBuilder()
+                        .setInput(ffiReaderPlaceholder())
+                        .addRequiredChildOutput("int")
+                        .addRequiredChildOutput("name"))
+                .build();
+        PhysicalPlanNode merged = AuronKafkaSourceFunction.buildMergedPlan(logicalProjection(generate), kafkaScan());
+        org.apache.auron.protobuf.GenerateExecNode fused =
+                merged.getProjection().getInput().getGenerate();
+        assertTrue(fused.getInput().hasKafkaScan());
+        assertEquals(5, fused.getRequiredChildOutputCount());
+        for (RowType.RowField field : KafkaConstants.KAFKA_AURON_META_FIELDS) {
+            assertTrue(fused.getRequiredChildOutputList().contains(field.getName()));
+        }
+        assertEquals(5, merged.getProjection().getExprCount());
     }
 
     @Test

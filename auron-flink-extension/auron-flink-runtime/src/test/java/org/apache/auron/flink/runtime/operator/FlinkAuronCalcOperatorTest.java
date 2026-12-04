@@ -39,7 +39,7 @@ import java.util.regex.Pattern;
 import org.apache.arrow.memory.BufferAllocator;
 import org.apache.arrow.vector.VectorSchemaRoot;
 import org.apache.auron.flink.arrow.FlinkArrowFFIExporter;
-import org.apache.auron.flink.table.function.FlinkUdfPayload;
+import org.apache.auron.flink.table.function.udf.FlinkUdfPayload;
 import org.apache.auron.jni.JniBridge;
 import org.apache.auron.protobuf.FFIReaderExecNode;
 import org.apache.auron.protobuf.FilterExecNode;
@@ -154,6 +154,28 @@ public class FlinkAuronCalcOperatorTest {
      * {@link JniBridge#putResource(String, Object)} under a key starting with
      * {@code "FlinkAuronCalc-"}; the registered value must be a {@link FlinkArrowFFIExporter}.
      */
+    @Test
+    public void testMetricTreeIncludesGenerateLevel() throws Exception {
+        PhysicalPlanNode original = buildProjectFilterFfiReaderPlan(2);
+        PhysicalPlanNode generate = PhysicalPlanNode.newBuilder()
+                .setGenerate(org.apache.auron.protobuf.GenerateExecNode.newBuilder()
+                        .setInput(original.getProjection().getInput()))
+                .build();
+        PhysicalPlanNode plan = original.toBuilder()
+                .setProjection(original.getProjection().toBuilder().setInput(generate))
+                .build();
+        TestFlinkAuronCalcOperator op = newOperator(plan);
+        try {
+            op.open();
+            org.apache.auron.metric.MetricNode leaf =
+                    op.getMetricNode().getChild(0).getChild(0).getChild(0);
+            assertNotNull(leaf);
+            assertThrows(IndexOutOfBoundsException.class, () -> leaf.getChild(0));
+        } finally {
+            op.close();
+        }
+    }
+
     @Test
     public void testOpenRegistersExporterViaPutResource() throws Exception {
         TestFlinkAuronCalcOperator op = newOperator();

@@ -21,6 +21,7 @@ import java.nio.ByteBuffer;
 import java.util.ServiceLoader;
 import org.apache.auron.configuration.AuronConfiguration;
 import org.apache.auron.functions.AuronUDFWrapperContext;
+import org.apache.auron.functions.AuronUDTFWrapperContext;
 import org.apache.auron.memory.OnHeapSpillManager;
 
 /**
@@ -125,6 +126,10 @@ public abstract class AuronAdaptor {
      * @throws UnsupportedOperationException If the method is not implemented.
      */
     public abstract AuronUDFWrapperContext getAuronUDFWrapperContext(ByteBuffer udfSerialized);
+
+    public AuronUDTFWrapperContext getAuronUDTFWrapperContext(ByteBuffer udtfSerialized) {
+        throw new UnsupportedOperationException("UDTF callbacks are not supported by this adaptor");
+    }
 
     /**
      * Returns the name of the current engine, such as Spark or Flink.

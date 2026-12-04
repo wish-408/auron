@@ -14,10 +14,10 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-package org.apache.auron.flink.table.function;
+package org.apache.auron.flink.table.function.udf;
 
-import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import org.apache.arrow.c.ArrowArray;
 import org.apache.arrow.c.Data;
 import org.apache.arrow.vector.BaseVariableWidthVector;
@@ -30,34 +30,63 @@ import org.apache.auron.flink.arrow.FlinkArrowUtils;
 import org.apache.auron.flink.arrow.FlinkArrowWriter;
 import org.apache.flink.table.data.GenericRowData;
 import org.apache.flink.table.data.RowData;
+import org.apache.flink.table.functions.ScalarFunction;
 import org.apache.flink.table.types.logical.CharType;
 import org.apache.flink.table.types.logical.RowType;
 import org.apache.flink.table.types.logical.VarCharType;
 
-public final class MergedUDFWrapperContext implements FlinkRowLevelUdfContext {
-    private final List<FlinkUdfToken> tokens;
-    private final Schema inputSchema;
+/**
+ * Flink UDF 调用上下文：按 Arrow C-Data 批协议在 native 与 Java 之间搬运一个 UDF 调用的输入输出。
+ *
+ * <p>契约：
+ *
+ * <ul>
+ *   <li>函数实例不在本类创建或打开：{@link FlinkUdfInstance} 是唯一的共享实例来源，eval 时在实例锁内
+ *       取得已 open 的函数并逐行调用；open/close 由生命周期统一管理。
+ *   <li>输入批由 native 导出、本类 import 并在本类返回时释放；输出批在本类导出到调用方传入的 FFI
+ *       结构后由调用方接管。两个方向的临时 {@link VectorSchemaRoot} 与 FFI 包装都在 eval 返回前关闭，
+ *       不跨 eval 保留任何 Arrow 资源。
+ *   <li>调用门控（RUNNING 检查、实例互斥、迟到 eval 拒绝）由生命周期门面承担，本类不做重复状态机。
+ * </ul>
+ */
+public final class FlinkUDFWrapperContext implements FlinkRowLevelUdfContext {
+
+    private final FlinkUdfInstance instance;
+    private final Schema paramsSchema;
     private final Schema outputSchema;
-    private final RowType inputRowType;
+    private final RowType paramRowType;
     private final RowType outputRowType;
+    private final FlinkUDFHelper helper;
     private final DictionaryProvider dictionaryProvider = new DictionaryProvider.MapDictionaryProvider();
     private double lastStringBytesPerRow;
 
-    public MergedUDFWrapperContext(List<FlinkUdfToken> tokens) {
-        FlinkRowLevelUdfContext startContext = UdfRegistry.lookup(tokens.get(0));
-        FlinkRowLevelUdfContext endContext = UdfRegistry.lookup(tokens.get(tokens.size() - 1));
-        this.tokens = tokens;
-        FlinkUdfBoundaryMetadata inputMetadata = startContext.metadata();
-        FlinkUdfBoundaryMetadata outputMetada = endContext.metadata();
-        this.inputSchema = inputMetadata.inputSchema();
-        this.inputRowType = inputMetadata.inputRowType();
-        this.outputSchema = outputMetada.outputSchema();
-        this.outputRowType = outputMetada.outputRowType();
+    FlinkUDFWrapperContext(
+            FlinkUdfInstance instance,
+            Schema paramsSchema,
+            Schema outputSchema,
+            RowType paramRowType,
+            RowType outputRowType,
+            FlinkUDFHelper helper,
+            List<Boolean> argumentLiterals,
+            List<Boolean> argumentNulls,
+            List<Object> argumentValues) {
+        this.instance = Objects.requireNonNull(instance, "instance");
+        this.paramsSchema = Objects.requireNonNull(paramsSchema, "paramsSchema");
+        this.outputSchema = Objects.requireNonNull(outputSchema, "outputSchema");
+        this.paramRowType = Objects.requireNonNull(paramRowType, "paramRowType");
+        this.outputRowType = Objects.requireNonNull(outputRowType, "outputRowType");
+        this.helper = Objects.requireNonNull(helper, "helper");
     }
 
+    /**
+     * 处理一个输入批并导出输出批。
+     *
+     * @param inputPtr native 导出的输入 ArrowArray FFI 结构地址
+     * @param outputPtr 待填充的输出 ArrowArray FFI 结构地址，调用方在 eval 返回后接管
+     */
     @Override
     public void eval(long inputPtr, long outputPtr) {
-        try (VectorSchemaRoot paramsRoot = VectorSchemaRoot.create(inputSchema, FlinkArrowUtils.getRootAllocator());
+        try (VectorSchemaRoot paramsRoot = VectorSchemaRoot.create(paramsSchema, FlinkArrowUtils.getRootAllocator());
                 VectorSchemaRoot outputRoot =
                         VectorSchemaRoot.create(outputSchema, FlinkArrowUtils.getRootAllocator())) {
             try (ArrowArray importArray = ArrowArray.wrap(inputPtr)) {
@@ -67,27 +96,15 @@ public final class MergedUDFWrapperContext implements FlinkRowLevelUdfContext {
                         paramsRoot,
                         dictionaryProvider); // 这个函数调用的结果是，paramsRoot会被填入元数据信息
             }
-            try (FlinkArrowReader arrowReader = FlinkArrowReader.create(paramsRoot, inputRowType)) {
+            ScalarFunction function = sharedFunction();
+            try (FlinkArrowReader arrowReader = FlinkArrowReader.create(paramsRoot, paramRowType)) {
                 int rowCount = paramsRoot.getRowCount();
                 FlinkArrowWriter arrowWriter = FlinkArrowWriter.create(
-                        outputRoot, outputRowType, rowCount, estimateOutputBytesPerRow(paramsRoot));
+                        outputRoot, outputRowType, rowCount, 3 * estimateOutputBytesPerRow(paramsRoot));
                 GenericRowData outputRow = new GenericRowData(outputRowType.getFieldCount());
-
-                // 一次性获得所有组内udf实例的引用
-                List<FlinkRowLevelUdfContext> contexts = new ArrayList<FlinkRowLevelUdfContext>(tokens.size());
-                for (FlinkUdfToken token : tokens) {
-                    FlinkRowLevelUdfContext context = UdfRegistry.lookup(token);
-                    contexts.add(context);
-                }
-
                 for (int i = 0; i < rowCount; i++) {
-                    RowData input = arrowReader.read(i);
-                    Object output = new Object();
-                    for (FlinkRowLevelUdfContext context : contexts) {
-                        output = context.evalValue(input);
-                        input = GenericRowData.of(output);
-                    }
-                    outputRow.setField(0, output);
+                    RowData row = arrowReader.read(i);
+                    outputRow.setField(0, helper.evalUDF(function, row));
                     arrowWriter.write(outputRow);
                 }
                 arrowWriter.finish();
@@ -97,6 +114,20 @@ public final class MergedUDFWrapperContext implements FlinkRowLevelUdfContext {
                 Data.exportVectorSchemaRoot(
                         FlinkArrowUtils.getRootAllocator(), outputRoot, dictionaryProvider, exportArray);
             }
+        }
+    }
+
+    @Override
+    public Object evalValue(RowData input) {
+        ScalarFunction function = sharedFunction();
+        return helper.evalUDF(function, input);
+    }
+
+    private ScalarFunction sharedFunction() {
+        try {
+            return instance.invoke(function -> function);
+        } catch (Exception failure) {
+            throw new IllegalStateException("无法取得共享 UDF 函数实例", failure);
         }
     }
 
@@ -133,18 +164,7 @@ public final class MergedUDFWrapperContext implements FlinkRowLevelUdfContext {
     }
 
     @Override
-    public Object evalValue(RowData input) {
-        Object output = new Object();
-        for (FlinkUdfToken token : tokens) {
-            FlinkRowLevelUdfContext context = UdfRegistry.lookup(token);
-            output = context.evalValue(input);
-            input = GenericRowData.of(output);
-        }
-        return output;
-    }
-
-    @Override
     public FlinkUdfBoundaryMetadata metadata() {
-        return new FlinkUdfBoundaryMetadata(inputSchema, outputSchema, inputRowType, outputRowType);
+        return new FlinkUdfBoundaryMetadata(paramsSchema, outputSchema, paramRowType, outputRowType);
     }
 }

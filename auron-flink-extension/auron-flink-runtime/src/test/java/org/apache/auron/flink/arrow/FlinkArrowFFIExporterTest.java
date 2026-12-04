@@ -75,6 +75,23 @@ public class FlinkArrowFFIExporterTest {
      * it produces a {@link Schema} structurally equal to {@link FlinkArrowUtils#toArrowSchema}.
      */
     @Test
+    public void testZeroColumnRowsRetainBatchCardinality() {
+        try (BufferAllocator allocator =
+                        FlinkArrowUtils.ROOT_ALLOCATOR.newChildAllocator("zeroColumns", 0, Long.MAX_VALUE);
+                FlinkArrowFFIExporter exporter = new FlinkArrowFFIExporter(allocator, RowType.of(), 10);
+                VectorSchemaRoot imported =
+                        VectorSchemaRoot.create(FlinkArrowUtils.toArrowSchema(RowType.of()), allocator);
+                ArrowArray array = ArrowArray.allocateNew(allocator)) {
+            exporter.offer(new GenericRowData(0));
+            exporter.offer(new GenericRowData(0));
+            assertTrue(exporter.exportNextBatch(array.memoryAddress()));
+            Data.importIntoVectorSchemaRoot(allocator, array, imported, null);
+            assertEquals(2, imported.getRowCount());
+            assertEquals(0, imported.getFieldVectors().size());
+        }
+    }
+
+    @Test
     public void testExportSchemaRoundTrip() {
         try (BufferAllocator allocator =
                 FlinkArrowUtils.ROOT_ALLOCATOR.newChildAllocator("testSchema", 0, Long.MAX_VALUE)) {

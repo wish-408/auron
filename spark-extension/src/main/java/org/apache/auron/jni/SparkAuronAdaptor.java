@@ -24,6 +24,7 @@ import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
 import org.apache.auron.configuration.AuronConfiguration;
 import org.apache.auron.functions.AuronUDFWrapperContext;
+import org.apache.auron.functions.AuronUDTFWrapperContext;
 import org.apache.auron.memory.OnHeapSpillManager;
 import org.apache.auron.spark.configuration.SparkAuronConfiguration;
 import org.apache.auron.spark.sql.SparkAuronUDFWrapperContext;
@@ -101,6 +102,11 @@ public class SparkAuronAdaptor extends AuronAdaptor {
     @Override
     public AuronUDFWrapperContext getAuronUDFWrapperContext(ByteBuffer udfSerialized) {
         return new SparkAuronUDFWrapperContext(udfSerialized);
+    }
+
+    @Override
+    public AuronUDTFWrapperContext getAuronUDTFWrapperContext(ByteBuffer serialized) {
+        return new org.apache.spark.sql.auron.SparkUDTFWrapperContext(serialized);
     }
 
     @Override

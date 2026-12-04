@@ -89,7 +89,7 @@ import org.apache.flink.table.planner.utils.TableConfigUtils;
  * (recognized by its {@link org.apache.flink.table.planner.functions.utils.ScalarSqlFunction}
  * operator, also {@code OTHER_FUNCTION}) converts through {@link FlinkUdfCallConverter}
  * into a native UDF wrapper node whose serialized bytes carry a versioned
- * {@link org.apache.auron.flink.table.function.FlinkUdfPayload}. This is admitted only when
+ * {@link org.apache.auron.flink.table.function.udf.FlinkUdfPayload}. This is admitted only when
  * the conversion context enables UDF conversion; a call that cannot serialize or an operand
  * that fails to convert follows the original failure path (the whole Calc falls back).
  */

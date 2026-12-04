@@ -444,7 +444,6 @@ pub struct JavaClasses<'a> {
     pub cSparkFileSegment: SparkFileSegment<'a>,
     pub cSparkSQLMetric: SparkSQLMetric<'a>,
     pub cSparkUDAFWrapperContext: SparkUDAFWrapperContext<'a>,
-    pub cSparkUDTFWrapperContext: SparkUDTFWrapperContext<'a>,
     pub cSparkUDAFMemTracker: SparkUDAFMemTracker<'a>,
     pub cAuronRssPartitionWriterBase: AuronRssPartitionWriterBase<'a>,
     pub cAuronOnHeapSpillManager: AuronOnHeapSpillManager<'a>,
@@ -459,6 +458,7 @@ pub struct JavaClasses<'a> {
     pub cAuronFSDataOutputWrapper: AuronFSDataOutputWrapper<'a>,
     pub cMetricNode: MetricNode<'a>,
     pub cAuronUDFWrapperContext: AuronUDFWrapperContext<'a>,
+    pub cAuronUDTFWrapperContext: AuronUDTFWrapperContext<'a>,
 }
 
 #[allow(clippy::non_send_fields_in_send_ty)]
@@ -500,7 +500,6 @@ impl JavaClasses<'static> {
                 c_spark_file_segment,
                 c_spark_sql_metric,
                 c_spark_udaf_wrapper_context,
-                c_spark_udtf_wrapper_context,
                 c_spark_udaf_mem_tracker,
                 c_auron_rss_partition_writer_base,
                 c_auron_on_heap_spill_manager,
@@ -513,7 +512,6 @@ impl JavaClasses<'static> {
                     SparkFileSegment::new(env)?,
                     SparkSQLMetric::new(env)?,
                     SparkUDAFWrapperContext::new(env)?,
-                    SparkUDTFWrapperContext::new(env)?,
                     SparkUDAFMemTracker::new(env)?,
                     AuronRssPartitionWriterBase::new(env)?,
                     AuronOnHeapSpillManager::new(env)?,
@@ -526,7 +524,6 @@ impl JavaClasses<'static> {
                     SparkFileSegment::default(),
                     SparkSQLMetric::default(),
                     SparkUDAFWrapperContext::default(),
-                    SparkUDTFWrapperContext::default(),
                     SparkUDAFMemTracker::default(),
                     AuronRssPartitionWriterBase::default(),
                     AuronOnHeapSpillManager::default(),
@@ -564,7 +561,6 @@ impl JavaClasses<'static> {
                 cSparkFileSegment: c_spark_file_segment,
                 cSparkSQLMetric: c_spark_sql_metric,
                 cSparkUDAFWrapperContext: c_spark_udaf_wrapper_context,
-                cSparkUDTFWrapperContext: c_spark_udtf_wrapper_context,
                 cSparkUDAFMemTracker: c_spark_udaf_mem_tracker,
                 cAuronRssPartitionWriterBase: c_auron_rss_partition_writer_base,
                 cAuronOnHeapSpillManager: c_auron_on_heap_spill_manager,
@@ -579,6 +575,7 @@ impl JavaClasses<'static> {
                 cAuronFSDataOutputWrapper: AuronFSDataOutputWrapper::new(env)?,
                 cMetricNode: MetricNode::new(env)?,
                 cAuronUDFWrapperContext: AuronUDFWrapperContext::new(env)?,
+                cAuronUDTFWrapperContext: AuronUDTFWrapperContext::new(env)?,
             };
             log::info!("Initializing JavaClasses finished");
             Ok(java_classes)
@@ -633,6 +630,8 @@ pub struct JniBridge<'a> {
     pub method_getDirectWriteSpillToDiskFile_ret: ReturnType,
     pub method_getAuronUDFWrapperContext: JStaticMethodID,
     pub method_getAuronUDFWrapperContext_ret: ReturnType,
+    pub method_getAuronUDTFWrapperContext: JStaticMethodID,
+    pub method_getAuronUDTFWrapperContext_ret: ReturnType,
     pub method_intConf: JStaticMethodID,
     pub method_intConf_ret: ReturnType,
     pub method_longConf: JStaticMethodID,
@@ -730,6 +729,12 @@ impl<'a> JniBridge<'a> {
                 "(Ljava/nio/ByteBuffer;)Lorg/apache/auron/functions/AuronUDFWrapperContext;",
             )?,
             method_getAuronUDFWrapperContext_ret: ReturnType::Object,
+            method_getAuronUDTFWrapperContext: env.get_static_method_id(
+                class,
+                "getAuronUDTFWrapperContext",
+                "(Ljava/nio/ByteBuffer;)Lorg/apache/auron/functions/AuronUDTFWrapperContext;",
+            )?,
+            method_getAuronUDTFWrapperContext_ret: ReturnType::Object,
             method_intConf: env.get_static_method_id(
                 class,
                 "intConf",
@@ -1388,9 +1393,8 @@ impl<'a> SparkUDAFWrapperContext<'a> {
 }
 
 #[allow(non_snake_case)]
-pub struct SparkUDTFWrapperContext<'a> {
+pub struct AuronUDTFWrapperContext<'a> {
     pub class: JClass<'a>,
-    pub ctor: JMethodID,
     pub method_evalStart: JMethodID,
     pub method_evalStart_ret: ReturnType,
     pub method_evalLoop: JMethodID,
@@ -1398,14 +1402,14 @@ pub struct SparkUDTFWrapperContext<'a> {
     pub method_terminateLoop: JMethodID,
     pub method_terminateLoop_ret: ReturnType,
 }
-impl<'a> SparkUDTFWrapperContext<'a> {
-    pub const SIG_TYPE: &'static str = "org/apache/spark/sql/auron/SparkUDTFWrapperContext";
 
-    pub fn new(env: &JNIEnv<'a>) -> JniResult<SparkUDTFWrapperContext<'a>> {
+impl<'a> AuronUDTFWrapperContext<'a> {
+    pub const SIG_TYPE: &'static str = "org/apache/auron/functions/AuronUDTFWrapperContext";
+
+    pub fn new(env: &JNIEnv<'a>) -> JniResult<Self> {
         let class = get_global_jclass(env, Self::SIG_TYPE)?;
-        Ok(SparkUDTFWrapperContext {
+        Ok(Self {
             class,
-            ctor: env.get_method_id(class, "<init>", "(Ljava/nio/ByteBuffer;)V")?,
             method_evalStart: env.get_method_id(class, "evalStart", "(J)V")?,
             method_evalStart_ret: ReturnType::Primitive(Primitive::Void),
             method_evalLoop: env.get_method_id(class, "evalLoop", "(J)I")?,
@@ -1413,10 +1417,6 @@ impl<'a> SparkUDTFWrapperContext<'a> {
             method_terminateLoop: env.get_method_id(class, "terminateLoop", "(J)V")?,
             method_terminateLoop_ret: ReturnType::Primitive(Primitive::Void),
         })
-    }
-
-    fn default() -> Self {
-        unsafe { std::mem::zeroed() }
     }
 }
 

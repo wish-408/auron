@@ -29,13 +29,12 @@ import org.apache.auron.flink.arrow.FlinkArrowReader;
 import org.apache.auron.flink.arrow.FlinkArrowUtils;
 import org.apache.auron.flink.configuration.FlinkAuronConfiguration;
 import org.apache.auron.flink.runtime.operator.AuronPlanTreeRewriter;
-import org.apache.auron.flink.runtime.operator.AuronPlanTreeRewriter.FlinkUdfGroup;
 import org.apache.auron.flink.runtime.operator.FlinkAuronFunction;
 import org.apache.auron.flink.table.data.AuronColumnarRowData;
-import org.apache.auron.flink.table.function.FlinkUdfLifecycle;
-// import org.apache.auron.flink.table.function.FlinkUdfPayload;
-import org.apache.auron.flink.table.function.FlinkUdfToken;
-import org.apache.auron.flink.table.function.MergedUDFWrapperContext;
+import org.apache.auron.flink.table.function.udf.FlinkUdfLifecycle;
+import org.apache.auron.flink.table.function.udf.FlinkUdfPayload;
+import org.apache.auron.flink.table.function.udf.FlinkUdfToken;
+import org.apache.auron.flink.table.function.udtf.FlinkUdtfLifecycle;
 import org.apache.auron.flink.utils.SchemaConverters;
 import org.apache.auron.jni.AuronAdaptor;
 import org.apache.auron.jni.AuronCallNativeWrapper;
@@ -142,6 +141,7 @@ public class AuronKafkaSourceFunction extends RichParallelSourceFunction<RowData
     private transient volatile AuronCallNativeWrapper nativeWrapper;
     // Owns every UDF instance in the fused plan; null when the plan carries no UDF payload.
     private transient FlinkUdfLifecycle udfLifecycle;
+    private transient FlinkUdtfLifecycle udtfLifecycle;
 
     // Kafka Consumer for partition metadata discovery only (does NOT consume data)
     private transient KafkaConsumer<byte[], byte[]> kafkaConsumer;
@@ -458,6 +458,15 @@ public class AuronKafkaSourceFunction extends RichParallelSourceFunction<RowData
         // terminate instead of waiting for the next batch callback to observe isRunning=false.
         stopUdfLifecycle();
         Throwable failure = releaseNativeWrapper();
+        if (udtfLifecycle != null) {
+            FlinkUdtfLifecycle lifecycle = udtfLifecycle;
+            udtfLifecycle = null;
+            try {
+                lifecycle.close();
+            } catch (Throwable error) {
+                failure = suppress(failure, error);
+            }
+        }
         if (failure != null) {
             LOG.warn("Fail to terminate the Auron Kafka native runtime during cancellation", failure);
         }
@@ -479,6 +488,9 @@ public class AuronKafkaSourceFunction extends RichParallelSourceFunction<RowData
         } else if (node.hasFilter()) {
             children = Collections.singletonList(
                     buildNativeMetricTree(node.getFilter().getInput(), metricGroup, flinkCounters));
+        } else if (node.hasGenerate()) {
+            children = Collections.singletonList(
+                    buildNativeMetricTree(node.getGenerate().getInput(), metricGroup, flinkCounters));
         } else {
             throw new IllegalArgumentException(
                     "Unexpected plan node type for metric tree: " + node.getPhysicalPlanTypeCase());
@@ -499,6 +511,15 @@ public class AuronKafkaSourceFunction extends RichParallelSourceFunction<RowData
         this.isRunning = false;
         stopUdfLifecycle();
         Throwable failure = releaseNativeWrapper();
+        if (udtfLifecycle != null) {
+            FlinkUdtfLifecycle lifecycle = udtfLifecycle;
+            udtfLifecycle = null;
+            try {
+                lifecycle.close();
+            } catch (Throwable error) {
+                failure = suppress(failure, error);
+            }
+        }
         if (udfLifecycle != null) {
             FlinkUdfLifecycle lifecycle = udfLifecycle;
             udfLifecycle = null;
@@ -539,40 +560,23 @@ public class AuronKafkaSourceFunction extends RichParallelSourceFunction<RowData
     }
 
     private void bindUdfLifecycle() throws Exception {
-        // List<FlinkUdfPayload> payloads = AuronPlanTreeRewriter.collectUdfPayloads(physicalPlanNode);
-        // if (payloads.isEmpty()) {
-        //     return;
-        // }
-        // this.udfLifecycle = new FlinkUdfLifecycle();
-        // List<FlinkUdfToken> tokens = udfLifecycle.openAndBind(
-        //         payloads,
-        //         new FunctionContext(getRuntimeContext()),
-        //         getRuntimeContext().getUserCodeClassLoader());
-        // this.physicalPlanNode = AuronPlanTreeRewriter.rewriteUdfTokens(physicalPlanNode, tokens);
-
-        List<FlinkUdfGroup> groups = AuronPlanTreeRewriter.collectUdfPayloadGroups(physicalPlanNode);
-        if (groups.isEmpty()) {
-            return;
-        }
-
-        this.udfLifecycle = new FlinkUdfLifecycle();
-
-        for (FlinkUdfGroup group : groups) {
+        udtfLifecycle = new FlinkUdtfLifecycle();
+        physicalPlanNode = udtfLifecycle.openAndBind(physicalPlanNode, getRuntimeContext());
+        List<FlinkUdfPayload> payloads = AuronPlanTreeRewriter.collectUdfPayloads(physicalPlanNode);
+        if (!payloads.isEmpty()) {
+            udfLifecycle = new FlinkUdfLifecycle();
             List<FlinkUdfToken> tokens = udfLifecycle.openAndBind(
-                    group.payloads(),
+                    payloads,
                     new FunctionContext(getRuntimeContext()),
                     getRuntimeContext().getUserCodeClassLoader());
-
-            MergedUDFWrapperContext context = new MergedUDFWrapperContext(tokens);
-
-            FlinkUdfToken groupToken = udfLifecycle.bind(context);
-            group.bindToken(groupToken);
-
-            physicalPlanNode = AuronPlanTreeRewriter.rewriteGroupedUdfTokens(physicalPlanNode, group);
+            physicalPlanNode = AuronPlanTreeRewriter.rewriteUdfTokens(physicalPlanNode, tokens);
         }
     }
 
     private void stopUdfLifecycle() {
+        if (udtfLifecycle != null) {
+            udtfLifecycle.stop();
+        }
         if (udfLifecycle != null) {
             udfLifecycle.stop();
         }
@@ -841,7 +845,35 @@ public class AuronKafkaSourceFunction extends RichParallelSourceFunction<RowData
      */
     static PhysicalPlanNode buildMergedPlan(PhysicalPlanNode logicalSubPlan, PhysicalPlanNode kafkaScan) {
         PhysicalPlanNode spliced = spliceScanIntoLeaf(logicalSubPlan, kafkaScan);
-        return prependMetadataPassthrough(spliced);
+        return prependMetadataPassthrough(preserveGeneratedMetadata(spliced));
+    }
+
+    /** Generate prunes its child columns; keep source offsets/timestamps on the fused spine. */
+    private static PhysicalPlanNode preserveGeneratedMetadata(PhysicalPlanNode node) {
+        if (node.hasProjection()) {
+            return node.toBuilder()
+                    .setProjection(node.getProjection().toBuilder()
+                            .setInput(preserveGeneratedMetadata(
+                                    node.getProjection().getInput())))
+                    .build();
+        }
+        if (node.hasFilter()) {
+            return node.toBuilder()
+                    .setFilter(node.getFilter().toBuilder()
+                            .setInput(preserveGeneratedMetadata(node.getFilter().getInput())))
+                    .build();
+        }
+        if (node.hasGenerate()) {
+            org.apache.auron.protobuf.GenerateExecNode.Builder generate = node.getGenerate().toBuilder()
+                    .setInput(preserveGeneratedMetadata(node.getGenerate().getInput()));
+            for (RowType.RowField field : KAFKA_AURON_META_FIELDS) {
+                if (!generate.getRequiredChildOutputList().contains(field.getName())) {
+                    generate.addRequiredChildOutput(field.getName());
+                }
+            }
+            return node.toBuilder().setGenerate(generate).build();
+        }
+        return node;
     }
 
     /**

@@ -43,6 +43,8 @@ import org.slf4j.LoggerFactory;
  * the shadowed {@code StreamExecCalc} (standalone native Calc) and the graph-level fusion processor
  * build the same sub-plan through {@link #buildNativeCalcPlan}; keeping it here avoids duplicating
  * the converter-framework walk and the {@code FFIReader} leaf assembly.
+ * Safe projection UDF groups may add a {@code Generate} between Filter and Project; their Rex
+ * analysis and codegen run before the original scalar conversion below.
  *
  * <p>UDF handling is caller-scoped through {@link UdfConversion}: the standalone native Calc path
  * converts user-defined function calls into wrapper nodes (the Calc operator owns their lifecycle),
@@ -98,8 +100,8 @@ public final class NativePlanFusionBuilder {
     }
 
     /**
-     * Attempts to compose a native {@code Project[Filter?[FFIReader-placeholder]]} plan from the
-     * given projection and condition. Returns {@link Optional#empty()} if any {@link RexNode} is
+     * Attempts to compose a native {@code Project[Generate?[Filter?[FFIReader-placeholder]]]} plan
+     * from the given projection and condition. Returns {@link Optional#empty()} if any {@link RexNode} is
      * unsupported by the converter framework, or if plan composition throws — both signals are the
      * same for the caller: the Calc cannot run natively.
      *
@@ -109,7 +111,12 @@ public final class NativePlanFusionBuilder {
      * protobuf composition can theoretically throw on invalid inputs. Treating any failure as an
      * empty result keeps the caller safe.
      *
-     * <p>The converter context converts the condition first and then the projection columns in
+     * <p>With UDF conversion enabled, a safe group is identified before Rex conversion and compiled
+     * with Flink Calc codegen. Its condition remains native below Generate, and its projection
+     * consumers reference the generated output columns. If grouping is ineligible, scalar conversion
+     * remains available; grouping failure alone does not require falling back to Flink execution.
+     *
+     * <p>On the scalar path, the converter context converts the condition first and then the projection columns in
      * order, and nested expressions in operand order — the same sequence in which the native Calc
      * codegen registers its function references — so UDF registration orders embedded in the plan
      * payloads reproduce native instance-sharing semantics.
@@ -130,6 +137,13 @@ public final class NativePlanFusionBuilder {
             RowType outputRowType,
             UdfConversion udfConversion) {
         try {
+            if (udfConversion == UdfConversion.ENABLED) {
+                Optional<PhysicalPlanNode> grouped =
+                        NativeUdfGroupBuilder.tryBuild(tableConfig, projection, condition, inputRowType, outputRowType);
+                if (grouped.isPresent()) {
+                    return grouped;
+                }
+            }
             final ConverterContext ctx = new ConverterContext(
                     tableConfig,
                     AuronAdaptor.getInstance().getAuronConfiguration(),

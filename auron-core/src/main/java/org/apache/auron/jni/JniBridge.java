@@ -28,6 +28,7 @@ import java.util.regex.PatternSyntaxException;
 import org.apache.auron.configuration.AuronConfiguration;
 import org.apache.auron.configuration.ConfigOption;
 import org.apache.auron.functions.AuronUDFWrapperContext;
+import org.apache.auron.functions.AuronUDTFWrapperContext;
 import org.apache.auron.hadoop.fs.FSDataInputWrapper;
 import org.apache.auron.hadoop.fs.FSDataOutputWrapper;
 import org.apache.auron.memory.OnHeapSpillManager;
@@ -111,6 +112,10 @@ public class JniBridge {
 
     public static AuronUDFWrapperContext getAuronUDFWrapperContext(ByteBuffer udfSerialized) {
         return AuronAdaptor.getInstance().getAuronUDFWrapperContext(udfSerialized);
+    }
+
+    public static AuronUDTFWrapperContext getAuronUDTFWrapperContext(ByteBuffer udtfSerialized) {
+        return AuronAdaptor.getInstance().getAuronUDTFWrapperContext(udtfSerialized);
     }
 
     public static int intConf(String confKey) {

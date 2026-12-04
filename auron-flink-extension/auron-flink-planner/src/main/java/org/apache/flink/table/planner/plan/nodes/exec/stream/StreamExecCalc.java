@@ -263,6 +263,10 @@ public class StreamExecCalc extends CommonExecCalc
      * composition throws — both signals are the same for the caller: fall back to Flink's codegen
      * Calc.
      *
+     * <p>The shared builder identifies safe UDF groups while expressions are still Rex nodes and
+     * may insert a generated-function UDTF Generate between Filter and Project. Source fusion uses
+     * the same entry point; no separate grouping logic belongs to this ExecNode.
+     *
      * <p>The converter context is seeded with {@code config}, not {@code getPersistedConfig()}: the
      * persisted config only carries the options this node declares in {@code @ExecNodeMetadata}, so
      * it is empty here and would silently drop session settings such as {@code table.local-time-zone}

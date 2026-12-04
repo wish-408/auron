@@ -154,6 +154,8 @@ public class FlinkArrowFFIExporter extends AuronArrowFFIExporter {
             return false;
         }
         writer.finish();
+        // A zero-column parameter row still carries batch cardinality.
+        currentRoot.setRowCount(rowCount);
         try (ArrowArray ffi = ArrowArray.wrap(arrowArrayPtr)) {
             Data.exportVectorSchemaRoot(allocator, currentRoot, null, ffi);
         }

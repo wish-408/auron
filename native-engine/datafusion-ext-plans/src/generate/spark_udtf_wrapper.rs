@@ -28,7 +28,7 @@ use arrow::{
     ffi::{FFI_ArrowArray, from_ffi_and_data_type},
 };
 use auron_jni_bridge::{
-    is_task_running, jni_call, jni_new_direct_byte_buffer, jni_new_global_ref, jni_new_object,
+    is_task_running, jni_call, jni_call_static, jni_new_direct_byte_buffer, jni_new_global_ref,
 };
 use datafusion::{common::Result, physical_expr::PhysicalExprRef};
 use datafusion_ext_commons::{
@@ -78,7 +78,7 @@ impl SparkUDTFWrapper {
             .get_or_try_init(|| {
                 let serialized_buf = jni_new_direct_byte_buffer!(&self.serialized)?;
                 let jcontext_local =
-                    jni_new_object!(SparkUDTFWrapperContext(serialized_buf.as_obj()))?;
+                    jni_call_static!(JniBridge.getAuronUDTFWrapperContext(serialized_buf.as_obj()) -> JObject)?;
                 jni_new_global_ref!(jcontext_local.as_obj())
             })
             .cloned()
@@ -146,7 +146,7 @@ impl Generator for SparkUDTFWrapper {
         let struct_array = StructArray::from(params_batch);
         let mut export_ffi_array = export_ffi_array(&struct_array);
         let jcontext = self.jcontext()?;
-        jni_call!(SparkUDTFWrapperContext(jcontext.as_obj())
+        jni_call!(AuronUDTFWrapperContext(jcontext.as_obj())
             .evalStart(&mut export_ffi_array as *mut FFI_ArrowArray as i64) -> ())?;
         Ok(Box::new(UDTFGenerateState { cur_row_id: 0 }))
     }
@@ -157,7 +157,7 @@ impl Generator for SparkUDTFWrapper {
         // invoke UDAFWrapper.evalLoop()
         let mut import_ffi_array = FFI_ArrowArray::empty();
         let jcontext = self.jcontext()?;
-        state.cur_row_id = jni_call!(SparkUDTFWrapperContext(jcontext.as_obj())
+        state.cur_row_id = jni_call!(AuronUDTFWrapperContext(jcontext.as_obj())
             .evalLoop(&mut import_ffi_array as *mut FFI_ArrowArray as i64) -> i32)?
             as usize;
 
@@ -184,7 +184,7 @@ impl Generator for SparkUDTFWrapper {
         // invoke UDAFWrapper.evalLoop()
         let mut import_ffi_array = FFI_ArrowArray::empty();
         let jcontext = self.jcontext()?;
-        jni_call!(SparkUDTFWrapperContext(jcontext.as_obj())
+        jni_call!(AuronUDTFWrapperContext(jcontext.as_obj())
             .terminateLoop(&mut import_ffi_array as *mut FFI_ArrowArray as i64) -> ())?;
 
         // safety: use arrow-ffi

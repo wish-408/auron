@@ -92,6 +92,37 @@ public class AuronKafkaSourceMergeITCase extends AuronKafkaSourceTestBase {
      * one eval per surviving row, and one close after the job completes.
      */
     @Test
+    public void testUdfGroupFusesWithSourceAndRetainsMetadata() throws Exception {
+        UUID traceId = UdfInvocationTraceFixture.newTrace();
+        try {
+            environment.setParallelism(1);
+            tableEnvironment.createTemporarySystemFunction("group_add", new UdfInvocationTraceFixture(traceId, 7));
+            String sql = "SELECT group_add(group_add(`age`)), group_add(`age`), `name` FROM T5 WHERE `age` > 20";
+            assertThat(calcOperatorCount(sql)).isZero();
+            TableResult result = tableEnvironment.executeSql(sql);
+            List<Row> rows;
+            try (CloseableIterator<Row> iterator = result.collect()) {
+                rows = CollectionUtil.iteratorToList(iterator);
+            }
+            result.getJobClient()
+                    .orElseThrow(() -> new IllegalStateException("Missing job client"))
+                    .getJobExecutionResult()
+                    .get();
+            assertThat(rows).containsExactlyInAnyOrder(Row.of(35, 28, "zm2"), Row.of(36, 29, "zm1"));
+            List<Event> events = UdfInvocationTraceFixture.snapshot(traceId);
+            assertThat(events.stream().filter(event -> event.getPhase() == Phase.OPEN))
+                    .hasSize(1);
+            assertThat(events.stream().filter(event -> event.getPhase() == Phase.CLOSE))
+                    .hasSize(1);
+            assertThat(events.stream().filter(event -> event.getPhase() == Phase.EVAL))
+                    .hasSize(6)
+                    .allSatisfy(event -> assertThat(event.isGroupCallback()).isTrue());
+        } finally {
+            UdfInvocationTraceFixture.removeTrace(traceId);
+        }
+    }
+
+    @Test
     public void testScalarUdfFusesWithSourceLifecycle() throws Exception {
         UUID traceId = UdfInvocationTraceFixture.newTrace();
         try {

@@ -26,7 +26,7 @@ import java.util.Optional;
 import org.apache.arrow.vector.types.pojo.Field;
 import org.apache.arrow.vector.types.pojo.Schema;
 import org.apache.auron.flink.arrow.FlinkArrowUtils;
-import org.apache.auron.flink.table.function.FlinkUdfPayload;
+import org.apache.auron.flink.table.function.udf.FlinkUdfPayload;
 import org.apache.auron.flink.utils.SchemaConverters;
 import org.apache.auron.protobuf.PhysicalExprNode;
 import org.apache.auron.protobuf.PhysicalUDFWrapperExprNode;

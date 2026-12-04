@@ -14,7 +14,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-package org.apache.auron.flink.table.function;
+package org.apache.auron.flink.table.function.udf;
 
 import java.util.List;
 import java.util.Objects;

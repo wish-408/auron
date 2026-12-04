@@ -14,7 +14,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-package org.apache.auron.flink.table.function;
+package org.apache.auron.flink.table.function.udf;
 
 import org.apache.arrow.vector.types.pojo.Schema;
 import org.apache.auron.functions.AuronUDFWrapperContext;

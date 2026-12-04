@@ -40,9 +40,12 @@ import org.apache.spark.sql.types.StructField
 import org.apache.spark.sql.types.StructType
 
 import org.apache.auron.configuration.AuronConfiguration
+import org.apache.auron.functions.AuronUDTFWrapperContext
 import org.apache.auron.jni.AuronAdaptor
 
-case class SparkUDTFWrapperContext(serialized: ByteBuffer) extends Logging {
+case class SparkUDTFWrapperContext(serialized: ByteBuffer)
+    extends Logging
+    with AuronUDTFWrapperContext {
   private val (expr, javaParamsSchema) =
     NativeConverters.deserializeExpression[Generator, StructType]({
       val bytes = new Array[Byte](serialized.remaining())

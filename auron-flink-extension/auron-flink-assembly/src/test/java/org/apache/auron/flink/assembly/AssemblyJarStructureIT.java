@@ -66,11 +66,11 @@ class AssemblyJarStructureIT {
 
     private static final List<String> UDF_LIFECYCLE_CLASSES = Arrays.asList(
             "org.apache.auron.functions.AuronUDFWrapperContext",
-            "org.apache.auron.flink.table.function.FlinkUdfLifecycle",
-            "org.apache.auron.flink.table.function.FlinkUdfPayload",
-            "org.apache.auron.flink.table.function.FlinkUdfToken",
-            "org.apache.auron.flink.table.function.FlinkUDFWrapperContext",
-            "org.apache.auron.flink.table.function.UdfRegistry",
+            "org.apache.auron.flink.table.function.udf.FlinkUdfLifecycle",
+            "org.apache.auron.flink.table.function.udf.FlinkUdfPayload",
+            "org.apache.auron.flink.table.function.udf.FlinkUdfToken",
+            "org.apache.auron.flink.table.function.udf.FlinkUDFWrapperContext",
+            "org.apache.auron.flink.table.function.udf.UdfRegistry",
             "org.apache.auron.jni.FlinkAuronAdaptor");
 
     /**

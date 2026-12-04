@@ -123,6 +123,7 @@ public class UdfInvocationTraceFixture extends ScalarFunction {
         private final Object result;
         private final long invocationSequence;
         private final Boolean sharedTraceClass;
+        private final boolean groupCallback;
 
         private Event(
                 UUID runId,
@@ -141,6 +142,10 @@ public class UdfInvocationTraceFixture extends ScalarFunction {
             this.result = result;
             this.invocationSequence = invocationSequence;
             this.sharedTraceClass = sharedTraceClass;
+            this.groupCallback = phase == Phase.EVAL
+                    && java.util.Arrays.stream(Thread.currentThread().getStackTrace())
+                            .anyMatch(frame -> frame.getClassName()
+                                    .equals("org.apache.auron.flink.table.function.udtf.MergedUDTFWrapperContext"));
         }
 
         public UUID getRunId() {
@@ -173,6 +178,10 @@ public class UdfInvocationTraceFixture extends ScalarFunction {
 
         public Boolean getSharedTraceClass() {
             return sharedTraceClass;
+        }
+
+        public boolean isGroupCallback() {
+            return groupCallback;
         }
     }
 }

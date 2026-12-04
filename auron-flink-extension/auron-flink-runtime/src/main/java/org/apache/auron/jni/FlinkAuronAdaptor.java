@@ -24,9 +24,10 @@ import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
 import org.apache.auron.configuration.AuronConfiguration;
 import org.apache.auron.flink.configuration.FlinkAuronConfiguration;
-import org.apache.auron.flink.table.function.FlinkUdfToken;
-import org.apache.auron.flink.table.function.UdfRegistry;
+import org.apache.auron.flink.table.function.udf.FlinkUdfToken;
+import org.apache.auron.flink.table.function.udf.UdfRegistry;
 import org.apache.auron.functions.AuronUDFWrapperContext;
+import org.apache.auron.functions.AuronUDTFWrapperContext;
 
 /**
  * The adaptor for flink to call auron native library.
@@ -86,6 +87,12 @@ public class FlinkAuronAdaptor extends AuronAdaptor {
     @Override
     public AuronUDFWrapperContext getAuronUDFWrapperContext(ByteBuffer byteBuffer) {
         return UdfRegistry.lookup(FlinkUdfToken.decode(byteBuffer));
+    }
+
+    @Override
+    public AuronUDTFWrapperContext getAuronUDTFWrapperContext(ByteBuffer serialized) {
+        return org.apache.auron.flink.table.function.udtf.UdtfRegistry.lookup(
+                org.apache.auron.flink.table.function.udtf.FlinkUdtfToken.decode(serialized));
     }
 
     @Override
