@@ -617,14 +617,14 @@ public class UdfGroupCodegenTest {
                 .get();
         org.apache.auron.protobuf.GenerateExecNode generate =
                 plan.getProjection().getInput().getGenerate();
-        assertEquals(Arrays.asList("f2", "f0"), generate.getRequiredChildOutputList());
+        assertEquals(Arrays.asList("f0", "f2"), generate.getRequiredChildOutputList());
         assertTrue(generate.getInput().hasFilter(), "Filter must remain before Generate");
         assertEquals(0, generate.getGenerator().getChild(0).getColumn().getIndex());
         assertEquals(2, generate.getGenerator().getChild(1).getColumn().getIndex());
-        assertEquals(0, plan.getProjection().getExpr(0).getColumn().getIndex());
+        assertEquals(1, plan.getProjection().getExpr(0).getColumn().getIndex());
         assertEquals(2, plan.getProjection().getExpr(1).getColumn().getIndex());
-        assertEquals(1, plan.getProjection().getExpr(2).getColumn().getIndex());
-        assertEquals(0, plan.getProjection().getExpr(3).getColumn().getIndex());
+        assertEquals(0, plan.getProjection().getExpr(2).getColumn().getIndex());
+        assertEquals(1, plan.getProjection().getExpr(3).getColumn().getIndex());
         assertEquals(3, plan.getProjection().getExpr(5).getColumn().getIndex());
     }
 
@@ -719,7 +719,7 @@ public class UdfGroupCodegenTest {
     }
 
     @Test
-    void keepsScalarFallbackForLiteralArgumentsAndSingleCalls() {
+    void groupsLiteralArgumentsButKeepsSingleCallsScalar() {
         Configuration config = new Configuration();
         config.setString("table.local-time-zone", "UTC");
         RexNode a = REX_BUILDER.makeInputRef(INT_TYPE, 0);
@@ -732,8 +732,8 @@ public class UdfGroupCodegenTest {
                         RowType.of(INT),
                         NativePlanFusionBuilder.UdfConversion.ENABLED)
                 .get();
-        assertFalse(literalPlan.getProjection().getInput().hasGenerate());
-        assertEquals(2, AuronPlanTreeRewriter.collectUdfPayloads(literalPlan).size());
+        assertTrue(literalPlan.getProjection().getInput().hasGenerate());
+        assertEquals(0, AuronPlanTreeRewriter.collectUdfPayloads(literalPlan).size());
         PhysicalPlanNode singlePlan = NativePlanFusionBuilder.buildNativeCalcPlan(
                         config,
                         Collections.singletonList(udfCall("udf1", new Udf1(), a)),

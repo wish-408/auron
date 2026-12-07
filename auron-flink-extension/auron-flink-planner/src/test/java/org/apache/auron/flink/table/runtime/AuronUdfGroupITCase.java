@@ -36,6 +36,74 @@ import org.junit.jupiter.api.Test;
 /** Real SQL -> standalone native Calc -> Generate -> JNI -> generated UDF group. */
 public class AuronUdfGroupITCase extends AuronFlinkTableTestBase {
     @Test
+    public void testLocalGroupsRestoreInterleavedProjectionColumns() throws Exception {
+        localArithmeticInput();
+        tableEnvironment.createTemporarySystemFunction("local1", new LocalArithmetic(1, true));
+        tableEnvironment.createTemporarySystemFunction("local2", new LocalArithmetic(2, true));
+        assertThat(execute("SELECT a, local1(b) + 1, c, local2(b) + 1 FROM LOCAL_GROUP_INPUT"))
+                .containsExactlyInAnyOrder(Row.of(10, 22, 3, 23), Row.of(10, null, 3, null));
+    }
+
+    @Test
+    public void testRecursiveGroupsWithTwoNativeArithmeticBoundaries() throws Exception {
+        localArithmeticInput();
+        for (int i = 1; i <= 5; i++) {
+            tableEnvironment.createTemporarySystemFunction("local" + i, new LocalArithmetic(i, true));
+        }
+        assertThat(execute(
+                        "SELECT local5(local3(local1(a) + c, local2(b) + d), local4(e)) " + "FROM LOCAL_GROUP_INPUT"))
+                .containsExactlyInAnyOrder(Row.of(57), Row.of((Object) null));
+    }
+
+    @Test
+    public void testLocalGroupFollowedByNativeMultiplyAndScalarCallback() throws Exception {
+        localArithmeticInput();
+        for (int i = 1; i <= 4; i++) {
+            tableEnvironment.createTemporarySystemFunction("local" + i, new LocalArithmetic(i, i != 4));
+        }
+        assertThat(execute("SELECT local4(local3(local1(a), local2(b)) * c) FROM LOCAL_GROUP_INPUT"))
+                .containsExactlyInAnyOrder(Row.of(112), Row.of((Object) null));
+    }
+
+    private void localArithmeticInput() {
+        environment.setParallelism(1);
+        String data = TestValuesTableFactory.registerData(Arrays.asList(row(10, 20, 3, 4, 5), row(10, null, 3, 4, 5)));
+        tableEnvironment.executeSql("CREATE TABLE LOCAL_GROUP_INPUT (a INT, b INT, c INT, d INT, e INT) WITH "
+                + "('connector'='values','data-id'='" + data + "','failing-source'='false')");
+    }
+
+    public static class LocalArithmetic extends ScalarFunction {
+        private final int id;
+        private final boolean group;
+
+        public LocalArithmetic(int id, boolean group) {
+            this.id = id;
+            this.group = group;
+        }
+
+        public Integer eval(Integer value) {
+            assertCallback();
+            return value == null ? null : value + id;
+        }
+
+        public Integer eval(Integer left, Integer right) {
+            assertCallback();
+            return left == null || right == null ? null : left + right + id;
+        }
+
+        private void assertCallback() {
+            assertThat(Arrays.stream(Thread.currentThread().getStackTrace())
+                            .anyMatch(frame -> frame.getClassName().endsWith(".MergedUDTFWrapperContext")))
+                    .isEqualTo(group);
+            if (!group) {
+                assertThat(Arrays.stream(Thread.currentThread().getStackTrace())
+                                .anyMatch(frame -> frame.getClassName().contains(".function.udf.")))
+                        .isTrue();
+            }
+        }
+    }
+
+    @Test
     public void testStringFanInWithUnicodeAndNullsThroughNativeCallback() throws Exception {
         environment.setParallelism(1);
         String data = TestValuesTableFactory.registerData(
